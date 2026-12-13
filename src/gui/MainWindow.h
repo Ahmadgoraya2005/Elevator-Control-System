@@ -43,7 +43,7 @@ public:
     dispatcher::DispatcherStats currentDispatcherStats() const;
     persistence::TableRowCounts currentDatabaseCounts() const;
 
-private slots:
+private Q_SLOTS:
     void onSimulationTick();
     void onSubmitHallUp();
     void onSubmitHallDown();

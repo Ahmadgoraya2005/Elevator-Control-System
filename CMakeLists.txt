@@ -1,10 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.9.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.11.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
+add_compile_definitions(QT_NO_KEYWORDS)
 
 add_compile_options(-Wall -Wextra -pedantic)
 
@@ -114,3 +115,16 @@ add_executable(test_phase9_gui
 )
 target_link_libraries(test_phase9_gui PRIVATE elevator_core)
 add_test(NAME Phase9GuiIntegrationTests COMMAND test_phase9_gui)
+
+add_executable(test_phase10_xv6_syscalls
+    tests/unit/test_phase10_xv6_syscalls.cpp
+)
+target_link_libraries(test_phase10_xv6_syscalls PRIVATE elevator_core)
+add_test(NAME Phase10Xv6SyscallsTests COMMAND test_phase10_xv6_syscalls)
+
+add_executable(test_phase11_end_to_end_scenarios
+    tests/e2e/test_phase11_end_to_end_scenarios.cpp
+)
+target_link_libraries(test_phase11_end_to_end_scenarios PRIVATE elevator_core)
+add_dependencies(test_phase11_end_to_end_scenarios elevator_module_proc)
+add_test(NAME Phase11EndToEndScenariosTests COMMAND test_phase11_end_to_end_scenarios)
