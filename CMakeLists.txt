@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.4.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,10 @@ add_library(elevator_core STATIC
     src/dispatcher/RequestQueue.cpp
     src/dispatcher/AssignmentEngine.cpp
     src/dispatcher/Dispatcher.cpp
+    src/energy_maintenance/EnergyMonitor.cpp
+    src/energy_maintenance/BankerAlgorithm.cpp
+    src/energy_maintenance/DeadlockDetector.cpp
+    src/energy_maintenance/MaintenanceManager.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
@@ -59,3 +63,9 @@ add_executable(test_phase4_dispatcher
 )
 target_link_libraries(test_phase4_dispatcher PRIVATE elevator_core)
 add_test(NAME Phase4DispatcherTests COMMAND test_phase4_dispatcher)
+
+add_executable(test_phase5_energy_maintenance
+    tests/unit/test_phase5_energy_maintenance.cpp
+)
+target_link_libraries(test_phase5_energy_maintenance PRIVATE elevator_core)
+add_test(NAME Phase5EnergyMaintenanceTests COMMAND test_phase5_energy_maintenance)
