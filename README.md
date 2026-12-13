@@ -10,7 +10,8 @@ University Operating Systems Project (10 Floors, 3 Elevators: A, B, C)
 ## Progress
 - [x] **Phase 1:** C++17 & CMake environment setup
 - [x] **Phase 2:** Shared interfaces, elevator state machine, discrete movement, door cycle, capacity handling, stop queues, and unit tests
-- [ ] **Phase 3:** Car Controller (SCAN/LOOK algorithms, movement & door threads, mutexes/semaphores)
+- [x] **Phase 3:** Car Controller (SCAN & LOOK stop scheduling, POSIX movement/door threads, custom stack attributes, mutexes & semaphores)
+- [ ] **Phase 4:** Centralized Dispatcher (hall request queue, elevator scoring, FCFS & Priority Scheduling with aging)
 
 ## Build & Run (Ubuntu WSL2)
 ```bash

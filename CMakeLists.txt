@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.2.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,10 +13,16 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
 add_library(elevator_core STATIC
     src/car_controller/Elevator.cpp
+    src/car_controller/StopScheduler.cpp
+    src/car_controller/CarController.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(elevator_core PUBLIC
+    Threads::Threads
 )
 
 add_executable(elevator_sim
@@ -25,7 +31,6 @@ add_executable(elevator_sim
 
 target_link_libraries(elevator_sim PRIVATE
     elevator_core
-    Threads::Threads
     SQLite::SQLite3
     Qt6::Core
     Qt6::Gui
@@ -37,9 +42,11 @@ enable_testing()
 add_executable(test_phase2_core
     tests/unit/test_phase2_core.cpp
 )
-
-target_link_libraries(test_phase2_core PRIVATE
-    elevator_core
-)
-
+target_link_libraries(test_phase2_core PRIVATE elevator_core)
 add_test(NAME Phase2CoreTests COMMAND test_phase2_core)
+
+add_executable(test_phase3_car_controller
+    tests/unit/test_phase3_car_controller.cpp
+)
+target_link_libraries(test_phase3_car_controller PRIVATE elevator_core)
+add_test(NAME Phase3CarControllerTests COMMAND test_phase3_car_controller)

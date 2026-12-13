@@ -10,10 +10,13 @@ Elevator::Elevator(char id, int initialFloor, int maxCapacity)
       currentDirection_(Direction::NONE),
       state_(ElevatorOperationalState::IDLE),
       doorStatus_(DoorStatus::CLOSED),
+      algorithm_(SchedulingAlgorithm::LOOK),
       occupancy_(0),
       maxCapacity_(maxCapacity > 0 ? maxCapacity : config::kDefaultMaxCapacity),
       available_(true),
       emergencyRecallActive_(false),
+      currentTick_(0),
+      totalStopWaitTicks_(0),
       estimatedMovementTimeMs_(0),
       totalDistanceTravelled_(0),
       completedTrips_(0) {}
@@ -26,16 +29,17 @@ ErrorCode Elevator::addCabinRequest(int destinationFloor) {
         return ErrorCode::ELEVATOR_UNAVAILABLE;
     }
 
+    if (!stops_[destinationFloor].active) {
+        stops_[destinationFloor].queuedAtTick = currentTick_;
+    }
+    stops_[destinationFloor].active = true;
+    stops_[destinationFloor].hasCabinDropoff = true;
+
     if (destinationFloor == currentFloor_ &&
         (state_ == ElevatorOperationalState::IDLE || state_ == ElevatorOperationalState::WAITING)) {
-        stops_[destinationFloor].active = true;
-        stops_[destinationFloor].hasCabinDropoff = true;
         beginDoorOpeningSequence();
         return ErrorCode::OK;
     }
-
-    stops_[destinationFloor].active = true;
-    stops_[destinationFloor].hasCabinDropoff = true;
 
     if (state_ == ElevatorOperationalState::IDLE || state_ == ElevatorOperationalState::WAITING) {
         updateDirectionForTarget(destinationFloor);
@@ -56,20 +60,19 @@ ErrorCode Elevator::assignHallPickup(uint64_t requestId,
         return ErrorCode::CAPACITY_EXCEEDED;
     }
 
-    if (pickupFloor == currentFloor_ &&
-        (state_ == ElevatorOperationalState::IDLE || state_ == ElevatorOperationalState::WAITING)) {
-        stops_[pickupFloor].active = true;
-        stops_[pickupFloor].hasHallPickup = true;
-        stops_[pickupFloor].hallRequestId = requestId;
-        stops_[pickupFloor].hallDirection = requestedDirection;
-        beginDoorOpeningSequence();
-        return ErrorCode::OK;
+    if (!stops_[pickupFloor].active) {
+        stops_[pickupFloor].queuedAtTick = currentTick_;
     }
-
     stops_[pickupFloor].active = true;
     stops_[pickupFloor].hasHallPickup = true;
     stops_[pickupFloor].hallRequestId = requestId;
     stops_[pickupFloor].hallDirection = requestedDirection;
+
+    if (pickupFloor == currentFloor_ &&
+        (state_ == ElevatorOperationalState::IDLE || state_ == ElevatorOperationalState::WAITING)) {
+        beginDoorOpeningSequence();
+        return ErrorCode::OK;
+    }
 
     if (state_ == ElevatorOperationalState::IDLE || state_ == ElevatorOperationalState::WAITING) {
         updateDirectionForTarget(pickupFloor);
@@ -134,6 +137,7 @@ void Elevator::triggerEmergencyRecall() {
 
     stops_[config::kMinFloor].active = true;
     stops_[config::kMinFloor].hasCabinDropoff = true;
+    stops_[config::kMinFloor].queuedAtTick = currentTick_;
     state_ = ElevatorOperationalState::EMERGENCY_RECALL;
 
     if (doorStatus_ == DoorStatus::CLOSED) {
@@ -152,6 +156,8 @@ void Elevator::clearEmergencyRecall() {
 }
 
 void Elevator::tick() {
+    ++currentTick_;
+
     if (doorStatus_ == DoorStatus::OPENING) {
         doorStatus_ = DoorStatus::OPEN;
         state_ = ElevatorOperationalState::DOOR_OPEN;
@@ -217,14 +223,19 @@ void Elevator::tick() {
         return;
     }
 
-    const auto targetOpt = selectNextTargetFloor();
-    if (!targetOpt.has_value()) {
+    const auto mask = buildActiveStopMask();
+    const ScheduleDecision decision =
+        StopScheduler::decideNextStep(currentFloor_, currentDirection_, mask, algorithm_);
+
+    if (!decision.targetFloor.has_value()) {
         currentDirection_ = Direction::NONE;
         state_ = ElevatorOperationalState::IDLE;
         return;
     }
 
-    const int targetFloor = *targetOpt;
+    currentDirection_ = decision.effectiveDirection;
+    const int targetFloor = *decision.targetFloor;
+
     if (targetFloor > currentFloor_) {
         currentDirection_ = Direction::UP;
         state_ = ElevatorOperationalState::MOVING_UP;
@@ -254,37 +265,9 @@ bool Elevator::hasPendingStops() const noexcept {
 }
 
 std::optional<int> Elevator::selectNextTargetFloor() const {
-    if (currentDirection_ == Direction::UP) {
-        for (int f = currentFloor_ + 1; f <= config::kMaxFloor; ++f) {
-            if (stops_[f].active) return f;
-        }
-        for (int f = currentFloor_ - 1; f >= config::kMinFloor; --f) {
-            if (stops_[f].active) return f;
-        }
-    } else if (currentDirection_ == Direction::DOWN) {
-        for (int f = currentFloor_ - 1; f >= config::kMinFloor; --f) {
-            if (stops_[f].active) return f;
-        }
-        for (int f = currentFloor_ + 1; f <= config::kMaxFloor; ++f) {
-            if (stops_[f].active) return f;
-        }
-    } else {
-        int bestFloor = 0;
-        int bestDist = config::kMaxFloor + 1;
-        for (int f = config::kMinFloor; f <= config::kMaxFloor; ++f) {
-            if (stops_[f].active) {
-                const int dist = (f > currentFloor_) ? (f - currentFloor_) : (currentFloor_ - f);
-                if (dist < bestDist) {
-                    bestDist = dist;
-                    bestFloor = f;
-                }
-            }
-        }
-        if (bestFloor != 0) {
-            return bestFloor;
-        }
-    }
-    return std::nullopt;
+    const auto mask = buildActiveStopMask();
+    return StopScheduler::decideNextStep(currentFloor_, currentDirection_, mask, algorithm_)
+        .targetFloor;
 }
 
 ElevatorSnapshot Elevator::getSnapshot() const {
@@ -316,6 +299,14 @@ ElevatorSnapshot Elevator::getSnapshot() const {
     return snap;
 }
 
+std::array<bool, config::kMaxFloor + 1> Elevator::buildActiveStopMask() const {
+    std::array<bool, config::kMaxFloor + 1> mask{};
+    for (int f = config::kMinFloor; f <= config::kMaxFloor; ++f) {
+        mask[f] = stops_[f].active;
+    }
+    return mask;
+}
+
 void Elevator::beginDoorOpeningSequence() {
     doorStatus_ = DoorStatus::OPENING;
     state_ = ElevatorOperationalState::DOOR_OPENING;
@@ -323,6 +314,9 @@ void Elevator::beginDoorOpeningSequence() {
 
 void Elevator::completeCurrentFloorStop() {
     if (stops_[currentFloor_].active) {
+        if (currentTick_ >= stops_[currentFloor_].queuedAtTick) {
+            totalStopWaitTicks_ += (currentTick_ - stops_[currentFloor_].queuedAtTick);
+        }
         stops_[currentFloor_] = StopEntry{};
         ++completedTrips_;
     }

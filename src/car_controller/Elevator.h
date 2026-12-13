@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "car_controller/StopScheduler.h"
 #include "common/Config.h"
 #include "common/ElevatorState.h"
 #include "common/Types.h"
@@ -16,6 +17,7 @@ struct StopEntry {
     bool hasHallPickup = false;
     uint64_t hallRequestId = 0;
     Direction hallDirection = Direction::NONE;
+    uint64_t queuedAtTick = 0;
 };
 
 class Elevator {
@@ -35,6 +37,10 @@ public:
     void triggerEmergencyRecall();
     void clearEmergencyRecall();
 
+    void setSchedulingAlgorithm(SchedulingAlgorithm algorithm) noexcept { algorithm_ = algorithm; }
+    SchedulingAlgorithm schedulingAlgorithm() const noexcept { return algorithm_; }
+    void setInitialDirection(Direction dir) noexcept { currentDirection_ = dir; }
+
     void tick();
 
     char id() const noexcept { return id_; }
@@ -49,6 +55,7 @@ public:
     uint64_t totalDistanceTravelled() const noexcept { return totalDistanceTravelled_; }
     uint64_t completedTrips() const noexcept { return completedTrips_; }
     uint64_t estimatedMovementTimeMs() const noexcept { return estimatedMovementTimeMs_; }
+    uint64_t totalStopWaitTicks() const noexcept { return totalStopWaitTicks_; }
 
     bool hasPendingStops() const noexcept;
     std::optional<int> selectNextTargetFloor() const;
@@ -59,6 +66,7 @@ public:
     }
 
 private:
+    std::array<bool, config::kMaxFloor + 1> buildActiveStopMask() const;
     void beginDoorOpeningSequence();
     void completeCurrentFloorStop();
     void updateDirectionForTarget(int targetFloor);
@@ -69,6 +77,7 @@ private:
     Direction currentDirection_;
     ElevatorOperationalState state_;
     DoorStatus doorStatus_;
+    SchedulingAlgorithm algorithm_;
 
     int occupancy_;
     int maxCapacity_;
@@ -77,6 +86,8 @@ private:
 
     std::array<StopEntry, config::kMaxFloor + 1> stops_{};
 
+    uint64_t currentTick_;
+    uint64_t totalStopWaitTicks_;
     uint64_t estimatedMovementTimeMs_;
     uint64_t totalDistanceTravelled_;
     uint64_t completedTrips_;

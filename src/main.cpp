@@ -1,61 +1,76 @@
-#include <array>
+#include <chrono>
 #include <iomanip>
 #include <iostream>
+#include <thread>
+#include <vector>
 
-#include "car_controller/Elevator.h"
+#include "car_controller/CarController.h"
+#include "car_controller/StopScheduler.h"
 #include "common/Config.h"
 #include "common/Types.h"
 
 int main() {
     using namespace elevator;
-    using elevator::car_controller::Elevator;
+    using namespace elevator::car_controller;
 
-    std::cout << config::kProjectName << " - Phase 2 Headless Simulation\n\n";
+    std::cout << config::kProjectName << " - Phase 3 Car Controller Demo\n\n";
 
-    std::array<Elevator, config::kElevatorCount> elevators = {
-        Elevator('A', 1),
-        Elevator('B', 5),
-        Elevator('C', 10)
-    };
+    // 1. Compare SCAN vs LOOK on an identical stop sequence
+    const std::vector<int> sampleStops = {7, 3, 9, 2};
+    const auto scanResult =
+        StopScheduler::evaluateWorkload(SchedulingAlgorithm::SCAN, 5, Direction::UP, sampleStops);
+    const auto lookResult =
+        StopScheduler::evaluateWorkload(SchedulingAlgorithm::LOOK, 5, Direction::UP, sampleStops);
 
-    elevators[0].boardPassengers(2);
-    elevators[0].addCabinRequest(4);
-    elevators[0].addCabinRequest(7);
+    std::cout << "=== SCAN vs LOOK Comparison (Start: Floor 5, Dir: UP, Stops: {7, 3, 9, 2}) ===\n"
+              << "  SCAN -> Distance: " << scanResult.totalTravelDistance
+              << " floors | Move Time: " << scanResult.totalMovementTimeMs
+              << " ms | Avg Wait: " << std::fixed << std::setprecision(1)
+              << scanResult.averageWaitingTimeMs << " ms\n"
+              << "  LOOK -> Distance: " << lookResult.totalTravelDistance
+              << " floors | Move Time: " << lookResult.totalMovementTimeMs
+              << " ms | Avg Wait: " << std::fixed << std::setprecision(1)
+              << lookResult.averageWaitingTimeMs << " ms\n\n";
 
-    elevators[1].assignHallPickup(101, 2, Direction::UP);
-    elevators[1].addCabinRequest(8);
+    // 2. Run Multithreaded CarController with Elevators A, B, and C
+    CarController controller(25, 15);
+    if (!controller.start()) {
+        std::cerr << "Failed to start CarController worker threads.\n";
+        return 1;
+    }
 
-    elevators[2].boardPassengers(1);
-    elevators[2].addCabinRequest(6);
-    elevators[2].addCabinRequest(3);
+    std::cout << "CarController POSIX Threads Started (Configured Stack Size: "
+              << (controller.configuredMovementStackSize() / 1024) << " KB)\n\n";
 
-    for (int tick = 0; tick <= 20; ++tick) {
-        std::cout << "=== Tick " << std::setw(2) << tick << " ===\n";
-        bool anyActive = false;
+    controller.setSchedulingAlgorithm(SchedulingAlgorithm::LOOK);
+    controller.boardPassengers('A', 2);
+    controller.submitCabinRequest('A', 4);
+    controller.submitCabinRequest('A', 8);
 
-        for (auto& car : elevators) {
-            if (tick > 0) {
-                car.tick();
-            }
-            const auto snap = car.getSnapshot();
-            if (snap.state != ElevatorOperationalState::IDLE || snap.pendingStopCount > 0) {
-                anyActive = true;
-            }
-            std::cout << "  Elevator " << snap.elevatorId
-                      << " | Floor: " << std::setw(2) << snap.currentFloor
-                      << " | Dir: " << std::setw(4) << toString(snap.currentDirection)
-                      << " | State: " << std::setw(12) << toString(snap.state)
-                      << " | Door: " << std::setw(7) << toString(snap.doorStatus)
-                      << " | Occ: " << snap.occupancy << "/" << snap.maxCapacity
-                      << " | Dist: " << snap.totalDistanceTravelled
-                      << " | Trips: " << snap.completedTrips << "\n";
+    controller.boardPassengers('B', 1);
+    controller.submitCabinRequest('B', 6);
+    controller.submitCabinRequest('B', 2);
+
+    controller.boardPassengers('C', 3);
+    controller.submitCabinRequest('C', 10);
+    controller.submitCabinRequest('C', 5);
+
+    for (int step = 0; step < 30; ++step) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        const auto snaps = controller.getAllSnapshots();
+        std::cout << "[Snapshot " << std::setw(2) << step << "] ";
+        for (const auto& s : snaps) {
+            std::cout << s.elevatorId << ":F" << s.currentFloor
+                      << "(" << toString(s.state) << ",Trips=" << s.completedTrips << ")  ";
         }
+        std::cout << "\n";
 
-        if (tick > 0 && !anyActive) {
-            std::cout << "\nAll three elevators completed their stops and returned to IDLE.\n";
+        if (controller.allElevatorsIdle()) {
+            std::cout << "\nAll three elevators completed their concurrent cabin requests.\n";
             break;
         }
     }
 
+    controller.stop();
     return 0;
 }
