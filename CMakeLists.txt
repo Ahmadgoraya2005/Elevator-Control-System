@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.7.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,7 @@ add_library(elevator_core STATIC
     src/processes/Supervisor.cpp
     src/synchronization/SyncPrimitives.cpp
     src/threads/ManagedPthread.cpp
+    src/persistence/DatabaseManager.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
@@ -36,6 +37,7 @@ target_include_directories(elevator_core PUBLIC
 
 target_link_libraries(elevator_core PUBLIC
     Threads::Threads
+    SQLite::SQLite3
 )
 
 add_executable(elevator_module_proc
@@ -52,7 +54,6 @@ add_executable(elevator_sim
 
 target_link_libraries(elevator_sim PRIVATE
     elevator_core
-    SQLite::SQLite3
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
@@ -98,3 +99,9 @@ add_executable(test_phase7_concurrency_stress
 )
 target_link_libraries(test_phase7_concurrency_stress PRIVATE elevator_core)
 add_test(NAME Phase7ConcurrencyStressTests COMMAND test_phase7_concurrency_stress)
+
+add_executable(test_phase8_persistence
+    tests/integration/test_phase8_persistence.cpp
+)
+target_link_libraries(test_phase8_persistence PRIVATE elevator_core)
+add_test(NAME Phase8PersistenceTests COMMAND test_phase8_persistence)

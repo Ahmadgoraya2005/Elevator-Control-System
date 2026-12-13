@@ -15,7 +15,8 @@ University Operating Systems Project (10 Floors, 3 Elevators: A, B, C)
 - [x] **Phase 5:** Energy and Maintenance (configurable estimated energy model, simulated fault restrictions, Banker's Algorithm, Deadlock Detection)
 - [x] **Phase 6:** Process Management & IPC (`fork`, `execv`, `waitpid`, unnamed pipes, named FIFOs, POSIX signal handling, coordinated shutdown)
 - [x] **Phase 7:** Multithreading & Synchronization Hardening (`PosixMutex`, `PosixSemaphore`, `ReadWriteLock`, `ThreadBarrier`, custom `pthread` stack verification across all 3 modules, 12-thread stress suite)
-- [ ] **Phase 8:** SQLite3 Persistence & Metrics Logging
+- [x] **Phase 8:** SQLite3 Persistence & Metrics Logging (7-table schema, WAL mode, parameterized prepared statements, startup state recovery)
+- [ ] **Phase 9:** Qt6 Desktop Control & Monitoring GUI
 
 ## Build & Run (Ubuntu WSL2)
 ```bash
