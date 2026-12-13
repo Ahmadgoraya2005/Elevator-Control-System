@@ -16,7 +16,8 @@ University Operating Systems Project (10 Floors, 3 Elevators: A, B, C)
 - [x] **Phase 6:** Process Management & IPC (`fork`, `execv`, `waitpid`, unnamed pipes, named FIFOs, POSIX signal handling, coordinated shutdown)
 - [x] **Phase 7:** Multithreading & Synchronization Hardening (`PosixMutex`, `PosixSemaphore`, `ReadWriteLock`, `ThreadBarrier`, custom `pthread` stack verification across all 3 modules, 12-thread stress suite)
 - [x] **Phase 8:** SQLite3 Persistence & Metrics Logging (7-table schema, WAL mode, parameterized prepared statements, startup state recovery)
-- [ ] **Phase 9:** Qt6 Desktop Control & Monitoring GUI
+- [x] **Phase 9:** Qt6 Desktop Control & Monitoring GUI (`ElevatorShaftWidget`, `MainWindow` live dashboard, fault/recall/Banker/Deadlock controls, SQLite3 integration)
+- [ ] **Phase 10:** Custom xv6 System Calls (`setprocweight`, `setmemlimit`, `settrace`)
 
 ## Build & Run (Ubuntu WSL2)
 ```bash

@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.8.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
 
 add_compile_options(-Wall -Wextra -pedantic)
 
@@ -29,6 +30,8 @@ add_library(elevator_core STATIC
     src/synchronization/SyncPrimitives.cpp
     src/threads/ManagedPthread.cpp
     src/persistence/DatabaseManager.cpp
+    src/gui/ElevatorShaftWidget.cpp
+    src/gui/MainWindow.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
@@ -38,6 +41,9 @@ target_include_directories(elevator_core PUBLIC
 target_link_libraries(elevator_core PUBLIC
     Threads::Threads
     SQLite::SQLite3
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
 )
 
 add_executable(elevator_module_proc
@@ -54,9 +60,6 @@ add_executable(elevator_sim
 
 target_link_libraries(elevator_sim PRIVATE
     elevator_core
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Widgets
 )
 
 add_dependencies(elevator_sim elevator_module_proc)
@@ -105,3 +108,9 @@ add_executable(test_phase8_persistence
 )
 target_link_libraries(test_phase8_persistence PRIVATE elevator_core)
 add_test(NAME Phase8PersistenceTests COMMAND test_phase8_persistence)
+
+add_executable(test_phase9_gui
+    tests/integration/test_phase9_gui.cpp
+)
+target_link_libraries(test_phase9_gui PRIVATE elevator_core)
+add_test(NAME Phase9GuiIntegrationTests COMMAND test_phase9_gui)
