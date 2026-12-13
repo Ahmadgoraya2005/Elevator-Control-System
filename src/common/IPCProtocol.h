@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 #include "common/Types.h"
@@ -20,7 +21,10 @@ enum class MessageType : uint16_t {
     AVAILABILITY_UPDATE = 6,
     ENERGY_EVENT = 7,
     EMERGENCY_RECALL = 8,
-    SHUTDOWN_COMMAND = 9
+    SHUTDOWN_COMMAND = 9,
+    HALL_REQUEST_SUBMIT = 10,
+    PROCESS_READY = 11,
+    STATUS_REPORT = 12
 };
 
 #pragma pack(push, 1)
@@ -32,6 +36,12 @@ struct IPCMessageHeader {
     ModuleId receiver = ModuleId::SUPERVISOR;
     uint64_t sequenceNumber = 0;
     uint64_t timestampMs = 0;
+};
+
+struct HallSubmitPayload {
+    int32_t floor = 1;
+    Direction direction = Direction::NONE;
+    int32_t priority = 1;
 };
 
 struct HallAssignPayload {
@@ -81,13 +91,29 @@ struct EmergencyRecallPayload {
     int32_t recallFloor = 1;
 };
 
+struct ProcessReadyPayload {
+    int32_t pid = 0;
+    int32_t ppid = 0;
+    ModuleId module = ModuleId::SUPERVISOR;
+};
+
+struct StatusReportPayload {
+    int32_t pid = 0;
+    uint64_t metricA = 0;
+    uint64_t metricB = 0;
+    uint8_t healthy = 1;
+};
+
 union IPCPayload {
+    HallSubmitPayload hallSubmit;
     HallAssignPayload hallAssign;
     TelemetryPayload telemetry;
     RequestCompletedPayload requestCompleted;
     FaultAlertPayload faultAlert;
     EnergyEventPayload energyEvent;
     EmergencyRecallPayload emergencyRecall;
+    ProcessReadyPayload processReady;
+    StatusReportPayload statusReport;
 };
 
 struct IPCEnvelope {
@@ -95,6 +121,28 @@ struct IPCEnvelope {
     IPCPayload payload{};
 };
 #pragma pack(pop)
+
+inline IPCEnvelope makeEnvelope(MessageType type,
+                                ModuleId sender,
+                                ModuleId receiver,
+                                uint64_t seq = 0,
+                                uint64_t timestampMs = 0) noexcept {
+    IPCEnvelope env;
+    std::memset(&env, 0, sizeof(env));
+    env.header.magic = kProtocolMagic;
+    env.header.version = kProtocolVersion;
+    env.header.type = type;
+    env.header.sender = sender;
+    env.header.receiver = receiver;
+    env.header.sequenceNumber = seq;
+    env.header.timestampMs = timestampMs;
+    return env;
+}
+
+inline bool isValidEnvelope(const IPCEnvelope& env) noexcept {
+    return env.header.magic == kProtocolMagic &&
+           env.header.version == kProtocolVersion;
+}
 
 static_assert(std::is_trivially_copyable_v<IPCEnvelope>,
               "IPCEnvelope must be trivially copyable for pipe/FIFO transport");

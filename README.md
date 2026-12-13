@@ -13,7 +13,8 @@ University Operating Systems Project (10 Floors, 3 Elevators: A, B, C)
 - [x] **Phase 3:** Car Controller (SCAN & LOOK stop scheduling, POSIX movement/door threads, custom stack attributes, mutexes & semaphores)
 - [x] **Phase 4:** Centralized Dispatcher (hall request queue, multi-factor elevator scoring, FCFS & Priority Scheduling with anti-starvation aging)
 - [x] **Phase 5:** Energy and Maintenance (configurable estimated energy model, simulated fault restrictions, Banker's Algorithm, Deadlock Detection)
-- [ ] **Phase 6:** Process Management & IPC (`fork`, `exec`, `waitpid`, unnamed pipes, named FIFOs, signal handling, coordinated shutdown)
+- [x] **Phase 6:** Process Management & IPC (`fork`, `execv`, `waitpid`, unnamed pipes, named FIFOs, POSIX signal handling, coordinated shutdown)
+- [ ] **Phase 7:** Concurrency Stress & Synchronization Hardening
 
 ## Build & Run (Ubuntu WSL2)
 ```bash

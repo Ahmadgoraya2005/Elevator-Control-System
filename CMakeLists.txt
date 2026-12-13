@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.5.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +22,10 @@ add_library(elevator_core STATIC
     src/energy_maintenance/BankerAlgorithm.cpp
     src/energy_maintenance/DeadlockDetector.cpp
     src/energy_maintenance/MaintenanceManager.cpp
+    src/ipc/PipeChannel.cpp
+    src/ipc/NamedFifo.cpp
+    src/signals/SignalHandler.cpp
+    src/processes/Supervisor.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
@@ -30,6 +34,14 @@ target_include_directories(elevator_core PUBLIC
 
 target_link_libraries(elevator_core PUBLIC
     Threads::Threads
+)
+
+add_executable(elevator_module_proc
+    src/processes/module_main.cpp
+)
+
+target_link_libraries(elevator_module_proc PRIVATE
+    elevator_core
 )
 
 add_executable(elevator_sim
@@ -43,6 +55,8 @@ target_link_libraries(elevator_sim PRIVATE
     Qt6::Gui
     Qt6::Widgets
 )
+
+add_dependencies(elevator_sim elevator_module_proc)
 
 enable_testing()
 
@@ -69,3 +83,10 @@ add_executable(test_phase5_energy_maintenance
 )
 target_link_libraries(test_phase5_energy_maintenance PRIVATE elevator_core)
 add_test(NAME Phase5EnergyMaintenanceTests COMMAND test_phase5_energy_maintenance)
+
+add_executable(test_phase6_ipc_processes
+    tests/integration/test_phase6_ipc_processes.cpp
+)
+target_link_libraries(test_phase6_ipc_processes PRIVATE elevator_core)
+add_dependencies(test_phase6_ipc_processes elevator_module_proc)
+add_test(NAME Phase6IpcProcessesTests COMMAND test_phase6_ipc_processes)
