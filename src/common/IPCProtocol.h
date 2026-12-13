@@ -127,8 +127,7 @@ inline IPCEnvelope makeEnvelope(MessageType type,
                                 ModuleId receiver,
                                 uint64_t seq = 0,
                                 uint64_t timestampMs = 0) noexcept {
-    IPCEnvelope env;
-    std::memset(&env, 0, sizeof(env));
+    IPCEnvelope env{};
     env.header.magic = kProtocolMagic;
     env.header.version = kProtocolVersion;
     env.header.type = type;

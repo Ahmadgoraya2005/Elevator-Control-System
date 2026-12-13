@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -15,12 +16,18 @@
 #include "ipc/NamedFifo.h"
 #include "ipc/PipeChannel.h"
 #include "signals/SignalHandler.h"
+#include "synchronization/SyncPrimitives.h"
+#include "threads/ManagedPthread.h"
 
 namespace {
 
 using namespace elevator;
 using namespace elevator::ipc;
 using elevator::signals::SignalHandler;
+using elevator::sync::PosixLockGuard;
+using elevator::sync::PosixMutex;
+using elevator::sync::PosixSemaphore;
+using elevator::threads::ManagedPthread;
 
 struct WorkerArgs {
     std::string role;
@@ -192,6 +199,37 @@ int runDispatcherProcess(PipeChannel& pipeChan, const std::string& ipcDir) {
     }
 
     dispatcher::Dispatcher dispatcher(SchedulingAlgorithm::PRIORITY, 500);
+    PosixMutex fifoOutMutex;
+    PosixSemaphore wakeSchedulerSem(0);
+    std::atomic<bool> workerStop{false};
+    std::atomic<uint64_t> seq{1};
+
+    // Custom 1024 KB stack POSIX thread dedicated to priority scheduling & dispatch
+    ManagedPthread schedulerThread("DispatcherSchedulerThread", 1024U * 1024U);
+    if (!schedulerThread.start([&]() {
+            while (!workerStop.load() && !SignalHandler::isShutdownRequested()) {
+                wakeSchedulerSem.timedWait(15);
+                if (workerStop.load() || SignalHandler::isShutdownRequested()) {
+                    break;
+                }
+                const auto batch = dispatcher.dispatchAllAvailable();
+                for (const auto& req : batch) {
+                    auto assign = makeEnvelope(MessageType::HALL_REQUEST_ASSIGN,
+                                               ModuleId::DISPATCHER,
+                                               ModuleId::CAR_CONTROLLER,
+                                               seq.fetch_add(1));
+                    assign.payload.hallAssign.requestId = req.requestId;
+                    assign.payload.hallAssign.elevatorId = req.assignedElevator;
+                    assign.payload.hallAssign.pickupFloor = req.floor;
+                    assign.payload.hallAssign.requestedDirection = req.direction;
+                    assign.payload.hallAssign.priority = req.priority;
+                    PosixLockGuard lock(fifoOutMutex);
+                    dispToCar.send(assign);
+                }
+            }
+        })) {
+        return 3;
+    }
 
     auto ready = makeEnvelope(MessageType::PROCESS_READY,
                               ModuleId::DISPATCHER,
@@ -200,12 +238,16 @@ int runDispatcherProcess(PipeChannel& pipeChan, const std::string& ipcDir) {
     ready.payload.processReady.ppid = ::getppid();
     ready.payload.processReady.module = ModuleId::DISPATCHER;
     if (!pipeChan.send(ready)) {
+        workerStop.store(true);
+        wakeSchedulerSem.post();
+        schedulerThread.join();
         return 4;
     }
 
-    uint64_t seq = 1;
     while (!SignalHandler::isShutdownRequested()) {
-        SignalHandler::consumeAlrm();
+        if (SignalHandler::consumeAlrm()) {
+            wakeSchedulerSem.post();
+        }
 
         IPCEnvelope cmd{};
         const auto pipeStatus = pipeChan.receive(cmd, 5);
@@ -222,18 +264,19 @@ int runDispatcherProcess(PipeChannel& pipeChan, const std::string& ipcDir) {
                 auto fwd = makeEnvelope(MessageType::EMERGENCY_RECALL,
                                         ModuleId::DISPATCHER,
                                         ModuleId::CAR_CONTROLLER,
-                                        seq++);
+                                        seq.fetch_add(1));
                 fwd.payload.emergencyRecall = cmd.payload.emergencyRecall;
+                PosixLockGuard lock(fifoOutMutex);
                 dispToCar.send(fwd);
             } else if (cmd.header.type == MessageType::HEARTBEAT) {
                 const auto stats = dispatcher.getStatistics();
                 auto report = makeEnvelope(MessageType::STATUS_REPORT,
                                            ModuleId::DISPATCHER,
                                            ModuleId::SUPERVISOR,
-                                           seq++);
+                                           seq.fetch_add(1));
                 report.payload.statusReport.pid = ::getpid();
                 report.payload.statusReport.metricA = stats.totalReceived;
-                report.payload.statusReport.metricB = stats.assignedCount + stats.completedCount;
+                report.payload.statusReport.metricB = schedulerThread.observedActualStackSizeBytes();
                 report.payload.statusReport.healthy = 1;
                 pipeChan.send(report);
             }
@@ -267,31 +310,25 @@ int runDispatcherProcess(PipeChannel& pipeChan, const std::string& ipcDir) {
         }
 
         IPCEnvelope hallMsg{};
+        bool receivedCalls = false;
         while (extToDisp.receive(hallMsg, 0) == ChannelPollStatus::MESSAGE_READY) {
             if (hallMsg.header.type == MessageType::HALL_REQUEST_SUBMIT) {
                 dispatcher.submitHallRequest(hallMsg.payload.hallSubmit.floor,
                                              hallMsg.payload.hallSubmit.direction,
                                              hallMsg.payload.hallSubmit.priority);
+                receivedCalls = true;
             }
         }
-
-        const auto batch = dispatcher.dispatchAllAvailable();
-        for (const auto& req : batch) {
-            auto assign = makeEnvelope(MessageType::HALL_REQUEST_ASSIGN,
-                                       ModuleId::DISPATCHER,
-                                       ModuleId::CAR_CONTROLLER,
-                                       seq++);
-            assign.payload.hallAssign.requestId = req.requestId;
-            assign.payload.hallAssign.elevatorId = req.assignedElevator;
-            assign.payload.hallAssign.pickupFloor = req.floor;
-            assign.payload.hallAssign.requestedDirection = req.direction;
-            assign.payload.hallAssign.priority = req.priority;
-            dispToCar.send(assign);
+        if (receivedCalls) {
+            wakeSchedulerSem.post();
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
 
+    workerStop.store(true);
+    wakeSchedulerSem.post();
+    schedulerThread.join();
     return 0;
 }
 
@@ -308,6 +345,21 @@ int runEnergyMaintenanceProcess(PipeChannel& pipeChan, const std::string& ipcDir
 
     energy_maintenance::EnergyMonitor energyMonitor;
     energy_maintenance::MaintenanceManager maintenance;
+    std::atomic<bool> workerStop{false};
+    std::atomic<uint64_t> auditCycles{0};
+
+    // Custom 1024 KB stack POSIX thread dedicated to periodic energy & fault audit
+    ManagedPthread auditThread("EnergyAuditThread", 1024U * 1024U);
+    if (!auditThread.start([&]() {
+            while (!workerStop.load() && !SignalHandler::isShutdownRequested()) {
+                (void)energyMonitor.totalBuildingEstimatedEnergyKwh();
+                (void)maintenance.getActiveFaults();
+                auditCycles.fetch_add(1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+        })) {
+        return 3;
+    }
 
     auto ready = makeEnvelope(MessageType::PROCESS_READY,
                               ModuleId::ENERGY_MAINTENANCE,
@@ -316,6 +368,8 @@ int runEnergyMaintenanceProcess(PipeChannel& pipeChan, const std::string& ipcDir
     ready.payload.processReady.ppid = ::getppid();
     ready.payload.processReady.module = ModuleId::ENERGY_MAINTENANCE;
     if (!pipeChan.send(ready)) {
+        workerStop.store(true);
+        auditThread.join();
         return 4;
     }
 
@@ -353,7 +407,7 @@ int runEnergyMaintenanceProcess(PipeChannel& pipeChan, const std::string& ipcDir
                                            seq++);
                 report.payload.statusReport.pid = ::getpid();
                 report.payload.statusReport.metricA = totalEnergyMilliKwh;
-                report.payload.statusReport.metricB = maintenance.getActiveFaults().size();
+                report.payload.statusReport.metricB = auditThread.observedActualStackSizeBytes();
                 report.payload.statusReport.healthy = 1;
                 pipeChan.send(report);
             }
@@ -373,6 +427,8 @@ int runEnergyMaintenanceProcess(PipeChannel& pipeChan, const std::string& ipcDir
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 
+    workerStop.store(true);
+    auditThread.join();
     return 0;
 }
 

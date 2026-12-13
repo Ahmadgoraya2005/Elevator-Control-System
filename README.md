@@ -14,7 +14,8 @@ University Operating Systems Project (10 Floors, 3 Elevators: A, B, C)
 - [x] **Phase 4:** Centralized Dispatcher (hall request queue, multi-factor elevator scoring, FCFS & Priority Scheduling with anti-starvation aging)
 - [x] **Phase 5:** Energy and Maintenance (configurable estimated energy model, simulated fault restrictions, Banker's Algorithm, Deadlock Detection)
 - [x] **Phase 6:** Process Management & IPC (`fork`, `execv`, `waitpid`, unnamed pipes, named FIFOs, POSIX signal handling, coordinated shutdown)
-- [ ] **Phase 7:** Concurrency Stress & Synchronization Hardening
+- [x] **Phase 7:** Multithreading & Synchronization Hardening (`PosixMutex`, `PosixSemaphore`, `ReadWriteLock`, `ThreadBarrier`, custom `pthread` stack verification across all 3 modules, 12-thread stress suite)
+- [ ] **Phase 8:** SQLite3 Persistence & Metrics Logging
 
 ## Build & Run (Ubuntu WSL2)
 ```bash

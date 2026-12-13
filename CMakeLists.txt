@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.6.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,6 +26,8 @@ add_library(elevator_core STATIC
     src/ipc/NamedFifo.cpp
     src/signals/SignalHandler.cpp
     src/processes/Supervisor.cpp
+    src/synchronization/SyncPrimitives.cpp
+    src/threads/ManagedPthread.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
@@ -90,3 +92,9 @@ add_executable(test_phase6_ipc_processes
 target_link_libraries(test_phase6_ipc_processes PRIVATE elevator_core)
 add_dependencies(test_phase6_ipc_processes elevator_module_proc)
 add_test(NAME Phase6IpcProcessesTests COMMAND test_phase6_ipc_processes)
+
+add_executable(test_phase7_concurrency_stress
+    tests/stress/test_phase7_concurrency_stress.cpp
+)
+target_link_libraries(test_phase7_concurrency_stress PRIVATE elevator_core)
+add_test(NAME Phase7ConcurrencyStressTests COMMAND test_phase7_concurrency_stress)
