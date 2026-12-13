@@ -61,7 +61,8 @@ enum class ErrorCode : uint8_t {
     DOORS_NOT_CLOSED = 5,
     DUPLICATE_REQUEST = 6,
     INVALID_COUNT = 7,
-    IPC_ERROR = 8
+    IPC_ERROR = 8,
+    INVALID_DIRECTION = 9
 };
 
 struct HallRequest {
@@ -128,6 +129,7 @@ inline const char* toString(ErrorCode err) {
         case ErrorCode::DUPLICATE_REQUEST:    return "DUPLICATE_REQUEST";
         case ErrorCode::INVALID_COUNT:        return "INVALID_COUNT";
         case ErrorCode::IPC_ERROR:            return "IPC_ERROR";
+        case ErrorCode::INVALID_DIRECTION:    return "INVALID_DIRECTION";
     }
     return "UNKNOWN";
 }

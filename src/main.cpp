@@ -5,71 +5,81 @@
 #include <vector>
 
 #include "car_controller/CarController.h"
-#include "car_controller/StopScheduler.h"
 #include "common/Config.h"
 #include "common/Types.h"
+#include "dispatcher/Dispatcher.h"
 
 int main() {
     using namespace elevator;
     using namespace elevator::car_controller;
+    using namespace elevator::dispatcher;
 
-    std::cout << config::kProjectName << " - Phase 3 Car Controller Demo\n\n";
+    std::cout << config::kProjectName << " - Phase 4 Dispatcher & Car Controller Demo\n\n";
 
-    // 1. Compare SCAN vs LOOK on an identical stop sequence
-    const std::vector<int> sampleStops = {7, 3, 9, 2};
-    const auto scanResult =
-        StopScheduler::evaluateWorkload(SchedulingAlgorithm::SCAN, 5, Direction::UP, sampleStops);
-    const auto lookResult =
-        StopScheduler::evaluateWorkload(SchedulingAlgorithm::LOOK, 5, Direction::UP, sampleStops);
+    // 1. Compare FCFS vs Priority Scheduling (with aging) on simultaneous hall calls
+    const std::vector<DispatchBenchmarkInput> workload = {
+        {2, Direction::UP,   1, 100},   // Low priority early call (tests aging)
+        {8, Direction::DOWN, 5, 200},   // High priority call
+        {5, Direction::UP,   3, 250},   // Medium priority call
+        {9, Direction::DOWN, 4, 300},   // High priority call
+        {3, Direction::UP,   1, 350}    // Low priority call
+    };
 
-    std::cout << "=== SCAN vs LOOK Comparison (Start: Floor 5, Dir: UP, Stops: {7, 3, 9, 2}) ===\n"
-              << "  SCAN -> Distance: " << scanResult.totalTravelDistance
-              << " floors | Move Time: " << scanResult.totalMovementTimeMs
-              << " ms | Avg Wait: " << std::fixed << std::setprecision(1)
-              << scanResult.averageWaitingTimeMs << " ms\n"
-              << "  LOOK -> Distance: " << lookResult.totalTravelDistance
-              << " floors | Move Time: " << lookResult.totalMovementTimeMs
-              << " ms | Avg Wait: " << std::fixed << std::setprecision(1)
-              << lookResult.averageWaitingTimeMs << " ms\n\n";
+    const auto fcfsStats =
+        Dispatcher::evaluateAlgorithmWorkload(SchedulingAlgorithm::FCFS, 500, workload, 300);
+    const auto prioStats =
+        Dispatcher::evaluateAlgorithmWorkload(SchedulingAlgorithm::PRIORITY, 500, workload, 300);
 
-    // 2. Run Multithreaded CarController with Elevators A, B, and C
-    CarController controller(25, 15);
+    std::cout << "=== FCFS vs Priority Scheduling (with Aging) Comparison ===\n"
+              << "  FCFS     -> Avg Wait: " << std::fixed << std::setprecision(1)
+              << fcfsStats.averageWaitingTimeMs << " ms | Max Wait: "
+              << fcfsStats.maxWaitingTimeMs << " ms | Completed: "
+              << fcfsStats.completedCount << "\n"
+              << "  PRIORITY -> Avg Wait: " << std::fixed << std::setprecision(1)
+              << prioStats.averageWaitingTimeMs << " ms | Max Wait: "
+              << prioStats.maxWaitingTimeMs << " ms | Completed: "
+              << prioStats.completedCount << "\n\n";
+
+    // 2. Live integrated dispatch + multithreaded CarController execution
+    CarController controller(20, 12);
     if (!controller.start()) {
-        std::cerr << "Failed to start CarController worker threads.\n";
+        std::cerr << "Failed to start CarController.\n";
         return 1;
     }
 
-    std::cout << "CarController POSIX Threads Started (Configured Stack Size: "
-              << (controller.configuredMovementStackSize() / 1024) << " KB)\n\n";
+    Dispatcher dispatcher(SchedulingAlgorithm::PRIORITY, 500);
+    dispatcher.setMaintenanceRestriction('C', true);  // Simulate Car C under maintenance
+    dispatcher.updateAllTelemetry(controller.getAllSnapshots());
 
-    controller.setSchedulingAlgorithm(SchedulingAlgorithm::LOOK);
-    controller.boardPassengers('A', 2);
-    controller.submitCabinRequest('A', 4);
-    controller.submitCabinRequest('A', 8);
+    dispatcher.submitHallRequest(4, Direction::UP, 2);
+    dispatcher.submitHallRequest(9, Direction::DOWN, 5);
+    dispatcher.submitHallRequest(2, Direction::UP, 1);
 
-    controller.boardPassengers('B', 1);
-    controller.submitCabinRequest('B', 6);
-    controller.submitCabinRequest('B', 2);
-
-    controller.boardPassengers('C', 3);
-    controller.submitCabinRequest('C', 10);
-    controller.submitCabinRequest('C', 5);
+    const auto assigned = dispatcher.dispatchAllAvailable();
+    std::cout << "Dispatched " << assigned.size() << " hall calls (Car C restricted for maintenance):\n";
+    for (const auto& req : assigned) {
+        std::cout << "  Request #" << req.requestId << " (Floor " << req.floor
+                  << " " << toString(req.direction) << ", Prio=" << req.priority
+                  << ") -> Assigned to Elevator " << req.assignedElevator << "\n";
+        controller.assignHallRequest(req.assignedElevator, req.requestId, req.floor, req.direction);
+    }
 
     for (int step = 0; step < 30; ++step) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        std::this_thread::sleep_for(std::chrono::milliseconds(35));
         const auto snaps = controller.getAllSnapshots();
-        std::cout << "[Snapshot " << std::setw(2) << step << "] ";
-        for (const auto& s : snaps) {
-            std::cout << s.elevatorId << ":F" << s.currentFloor
-                      << "(" << toString(s.state) << ",Trips=" << s.completedTrips << ")  ";
-        }
-        std::cout << "\n";
+        dispatcher.updateAllTelemetry(snaps);
 
         if (controller.allElevatorsIdle()) {
-            std::cout << "\nAll three elevators completed their concurrent cabin requests.\n";
+            for (const auto& req : assigned) {
+                dispatcher.markRequestCompleted(req.requestId);
+            }
             break;
         }
     }
+
+    const auto finalStats = dispatcher.getStatistics();
+    std::cout << "\nCompleted all " << finalStats.completedCount
+              << " dispatched hall calls cleanly.\n";
 
     controller.stop();
     return 0;

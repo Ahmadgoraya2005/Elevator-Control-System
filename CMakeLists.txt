@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ElevatorControlSystem VERSION 0.3.0 LANGUAGES CXX)
+project(ElevatorControlSystem VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,9 @@ add_library(elevator_core STATIC
     src/car_controller/Elevator.cpp
     src/car_controller/StopScheduler.cpp
     src/car_controller/CarController.cpp
+    src/dispatcher/RequestQueue.cpp
+    src/dispatcher/AssignmentEngine.cpp
+    src/dispatcher/Dispatcher.cpp
 )
 
 target_include_directories(elevator_core PUBLIC
@@ -50,3 +53,9 @@ add_executable(test_phase3_car_controller
 )
 target_link_libraries(test_phase3_car_controller PRIVATE elevator_core)
 add_test(NAME Phase3CarControllerTests COMMAND test_phase3_car_controller)
+
+add_executable(test_phase4_dispatcher
+    tests/unit/test_phase4_dispatcher.cpp
+)
+target_link_libraries(test_phase4_dispatcher PRIVATE elevator_core)
+add_test(NAME Phase4DispatcherTests COMMAND test_phase4_dispatcher)
